@@ -46,6 +46,13 @@
             white-space: nowrap;
         }
 
+        .debt-actions {
+            display: flex;
+            gap: 6px;
+            justify-content: flex-end;
+            align-items: center;
+        }
+
         /* The popovers hang from the bar, not from their button, so they stay
            on screen on a phone whichever button opened them. */
         .filter-bar {
@@ -81,6 +88,11 @@
             .debt-section th,
             .debt-section td {
                 padding: 0.4rem 0.5rem;
+            }
+
+            .debt-actions {
+                flex-direction: column;
+                align-items: flex-end;
             }
         }
     </style>
@@ -223,8 +235,13 @@
                         <label for="debt-filter-category">Category</label>
                         <select id="debt-filter-category" name="category">
                             <option value="">All categories</option>
-                            {% for category in categories %}
-                                <option value="{{ category.id }}"{% if filters.category == category.id|stringformat:"s" %} selected{% endif %}>{{ category.name }}</option>
+                            {% regroup categories by get_type_display as category_groups %}
+                            {% for group in category_groups %}
+                                <optgroup label="{{ group.grouper }}">
+                                    {% for category in group.list %}
+                                        <option value="{{ category.id }}"{% if filters.category == category.id|stringformat:"s" %} selected{% endif %}>{{ category.name }}</option>
+                                    {% endfor %}
+                                </optgroup>
                             {% endfor %}
                         </select>
                     </div>
@@ -246,9 +263,9 @@
             <table>
                 <thead>
                     <tr>
-                        <th>Expense</th>
+                        <th>What</th>
                         <th>Who</th>
-                        <th>Amount</th>
+                        <th>Left</th>
                         <th class="action-cell"></th>
                     </tr>
                 </thead>
@@ -256,16 +273,24 @@
                     {% for debt in open_debts %}
                         <tr>
                             <td>
-                                <a href="{% url 'money_app:edit_expense' debt.expense.id %}">{{ debt.expense.description|default:"Expense" }}</a>
-                                <div class="debt-detail">{{ debt.expense.date }} · {{ debt.expense.category.name }}</div>
+                                {% include "money_app/debt_transaction_link.html" %}
+                                <div class="debt-detail">{{ debt.transaction.date }} · {{ debt.transaction.category.name }}</div>
                             </td>
                             <td>{% if debt.is_owed_to_me %}{{ debt.person.name }} owes you{% else %}You owe {{ debt.person.name }}{% endif %}</td>
-                            <td>{{ debt.amount|money }}</td>
+                            <td>
+                                {{ debt.remaining|money }}
+                                {% if debt.repaid %}
+                                    <div class="debt-detail">of {{ debt.amount|money }}</div>
+                                {% endif %}
+                            </td>
                             <td class="action-cell">
-                                <form method="post" action="{% url 'money_app:settle_debt' debt.id %}" class="inline-form">
-                                    {% csrf_token %}
-                                    <button type="submit" class="button">Mark as paid</button>
-                                </form>
+                                <div class="debt-actions">
+                                    <a href="{% url 'money_app:debt_detail' debt.id %}" class="button button-ghost">Add payment</a>
+                                    <form method="post" action="{% url 'money_app:settle_debt' debt.id %}" class="inline-form">
+                                        {% csrf_token %}
+                                        <button type="submit" class="button">Mark as paid</button>
+                                    </form>
+                                </div>
                             </td>
                         </tr>
                     {% endfor %}
@@ -277,7 +302,7 @@
             </div>
         {% else %}
             <div class="empty-state">
-                <p>No open debts. Add one in the "Shared with" section of an expense.</p>
+                <p>No open debts. Add one in the "Shared with" section of an expense or the "Lent by" section of an income.</p>
             </div>
         {% endif %}
     </section>
@@ -294,7 +319,7 @@
                 <table>
                     <thead>
                         <tr>
-                            <th>Expense</th>
+                            <th>What</th>
                             <th>Who</th>
                             <th>Amount</th>
                             <th class="action-cell"></th>
@@ -304,16 +329,19 @@
                         {% for debt in recently_settled %}
                             <tr>
                                 <td>
-                                    <a href="{% url 'money_app:edit_expense' debt.expense.id %}">{{ debt.expense.description|default:"Expense" }}</a>
-                                    <div class="debt-detail">{{ debt.expense.date }} · {{ debt.expense.category.name }} · settled {{ debt.settled_on }}</div>
+                                    {% include "money_app/debt_transaction_link.html" %}
+                                    <div class="debt-detail">{{ debt.transaction.date }} · {{ debt.transaction.category.name }} · settled {{ debt.settled_on }}</div>
                                 </td>
                                 <td>{% if debt.is_owed_to_me %}{{ debt.person.name }} paid you{% else %}You paid {{ debt.person.name }}{% endif %}</td>
                                 <td>{{ debt.amount|money }}</td>
                                 <td class="action-cell">
-                                    <form method="post" action="{% url 'money_app:reopen_debt' debt.id %}" class="inline-form">
-                                        {% csrf_token %}
-                                        <button type="submit" class="button button-ghost">Undo</button>
-                                    </form>
+                                    <div class="debt-actions">
+                                        <a href="{% url 'money_app:debt_detail' debt.id %}" class="button button-ghost">Payments</a>
+                                        <form method="post" action="{% url 'money_app:reopen_debt' debt.id %}" class="inline-form">
+                                            {% csrf_token %}
+                                            <button type="submit" class="button button-ghost" title="Undo the last payment">Undo</button>
+                                        </form>
+                                    </div>
                                 </td>
                             </tr>
                         {% endfor %}

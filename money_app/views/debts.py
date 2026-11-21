@@ -2,8 +2,10 @@ from decimal import Decimal
 
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q, Sum
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect, render
 
+from ..forms import RepaymentForm
 from ..models import Category, Debt, Person
 from ._utils import parse_day, parse_decimal, parse_month_year, parse_year
 
@@ -16,15 +18,22 @@ DIRECTION_FILTER_OPTIONS = [
 
 @login_required
 def debts(request):
-    user_debts = Debt.objects.filter(expense__user=request.user).select_related(
-        "person", "expense__category"
+    user_debts = (
+        Debt.objects.for_user(request.user)
+        .with_repaid()
+        .select_related("person", "expense__category", "income__category")
     )
     open_debts = user_debts.filter(settled_on__isnull=True)
+    # What is still owed: the amounts minus what has been paid back.
     owed_to_me = Sum(
-        "amount", filter=Q(direction=Debt.Direction.OWED_TO_ME), default=Decimal("0")
+        "remaining",
+        filter=Q(direction=Debt.Direction.OWED_TO_ME),
+        default=Decimal("0"),
     )
     owed_by_me = Sum(
-        "amount", filter=Q(direction=Debt.Direction.OWED_BY_ME), default=Decimal("0")
+        "remaining",
+        filter=Q(direction=Debt.Direction.OWED_BY_ME),
+        default=Decimal("0"),
     )
 
     balances = []
@@ -39,8 +48,16 @@ def debts(request):
     # The filters narrow the two lists; the totals and balances above them stay
     # the overall picture.
     people = list(Person.objects.filter(user=request.user))
-    categories = list(Category.objects.filter(type=Category.Type.EXPENSE))
-    filters, listed_debts = filter_debts(user_debts, request.GET, people, categories)
+    categories = list(
+        Category.objects.filter(
+            type__in=[Category.Type.EXPENSE, Category.Type.INCOME]
+        ).order_by("type", "name")
+    )
+    # The lists filter and sort by the date of the debt's expense or income.
+    listed_debts = user_debts.annotate(
+        transaction_date=Coalesce("expense__date", "income__date")
+    )
+    filters, listed_debts = filter_debts(listed_debts, request.GET, people, categories)
     settled = listed_debts.filter(settled_on__isnull=False).order_by(
         "-settled_on", "-id"
     )
@@ -55,7 +72,7 @@ def debts(request):
         "categories": categories,
         "direction_options": DIRECTION_FILTER_OPTIONS,
         "open_debts": listed_debts.filter(settled_on__isnull=True).order_by(
-            "person__name", "-expense__date", "-id"
+            "person__name", "-transaction_date", "-id"
         ),
         "recently_settled": settled[:RECENTLY_SETTLED_LIMIT],
         "settled_count": settled.count(),
@@ -66,8 +83,9 @@ def debts(request):
 def filter_debts(debts, params, people, categories):
     """Apply the filters in the query string to the debts.
 
-    Returns the filters that were applied, for the page to show, and the
-    filtered debts. Invalid values are ignored rather than failing the page.
+    The debts must be annotated with `transaction_date`. Returns the filters
+    that were applied, for the page to show, and the filtered debts. Invalid
+    values are ignored rather than failing the page.
     """
     filters = {
         "date": "",
@@ -82,17 +100,17 @@ def filter_debts(debts, params, people, categories):
 
     day = parse_day(params.get("date", "").strip())
     if day is not None:
-        debts = debts.filter(expense__date=day)
+        debts = debts.filter(transaction_date=day)
         filters["date"] = day.isoformat()
 
     year, month = parse_month_year(params.get("month_year", "").strip())
     if year is not None:
-        debts = debts.filter(expense__date__year=year, expense__date__month=month)
+        debts = debts.filter(transaction_date__year=year, transaction_date__month=month)
         filters["month_year"] = f"{year:04d}-{month:02d}"
 
     year = parse_year(params.get("year", "").strip())
     if year is not None:
-        debts = debts.filter(expense__date__year=year)
+        debts = debts.filter(transaction_date__year=year)
         filters["year"] = str(year)
 
     person_ids = {str(person.id) for person in people}
@@ -119,26 +137,58 @@ def filter_debts(debts, params, people, categories):
 
     category = params.get("category", "")
     if category in {str(option.id) for option in categories}:
-        debts = debts.filter(expense__category_id=category)
+        debts = debts.filter(
+            Q(expense__category_id=category) | Q(income__category_id=category)
+        )
         filters["category"] = category
 
     return filters, debts
 
 
 @login_required
+def debt_detail(request, debt_id):
+    debt = get_object_or_404(
+        Debt.objects.for_user(request.user)
+        .with_repaid()
+        .select_related("person", "expense__category", "income__category"),
+        pk=debt_id,
+    )
+    form = RepaymentForm(debt=debt)
+
+    if request.method == "POST":
+        form = RepaymentForm(request.POST, debt=debt)
+        if form.is_valid():
+            form.save()
+            return redirect("money_app:debt_detail", debt_id=debt.id)
+
+    return render(
+        request,
+        "money_app/debt_detail.html",
+        {"debt": debt, "repayments": debt.repayments.all(), "form": form},
+    )
+
+
+@login_required
+def delete_repayment(request, debt_id, repayment_id):
+    # Like the delete views, a GET only redirects and never changes data.
+    if request.method == "POST":
+        debt = get_object_or_404(Debt.objects.for_user(request.user), pk=debt_id)
+        get_object_or_404(debt.repayments, pk=repayment_id).delete()
+    return redirect("money_app:debt_detail", debt_id=debt_id)
+
+
+@login_required
 def settle_debt(request, debt_id):
-    return _set_settled(request, debt_id, True)
+    return _change_debt(request, debt_id, Debt.pay_off)
 
 
 @login_required
 def reopen_debt(request, debt_id):
-    return _set_settled(request, debt_id, False)
+    return _change_debt(request, debt_id, Debt.reopen)
 
 
-def _set_settled(request, debt_id, settled):
+def _change_debt(request, debt_id, change):
     # Like the delete views, a GET only redirects and never changes data.
     if request.method == "POST":
-        debt = get_object_or_404(Debt, pk=debt_id, expense__user=request.user)
-        debt.set_settled(settled)
-        debt.save(update_fields=["settled_on"])
+        change(get_object_or_404(Debt.objects.for_user(request.user), pk=debt_id))
     return redirect("money_app:debts")
