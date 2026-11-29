@@ -68,11 +68,138 @@
             background: var(--danger-hover);
         }
 
+        /* On a phone the headings become a toolbar of filter and sort
+           buttons, and each row a card: description and amount on top,
+           details and actions below. */
+        @media (max-width: 640px) {
+            .table-card table,
+            .table-card thead,
+            .table-card tbody,
+            .table-card tr,
+            .table-card th,
+            .table-card td {
+                display: block;
+            }
+
+            .table-card table {
+                border: 0;
+                background: transparent;
+            }
+
+            .table-card thead tr {
+                position: relative;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                margin-bottom: 8px;
+            }
+
+            .table-card th {
+                padding: 4px 8px;
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                background: var(--surface);
+                font-size: 0.9rem;
+            }
+
+            .table-card th.heading-description,
+            .table-card th.action-cell {
+                display: none;
+            }
+
+            /* The popovers hang from the toolbar, not from their button,
+               so they stay on screen whichever button opened them. */
+            .table-card th details.filter-menu {
+                position: static;
+            }
+
+            .table-card th .filter-popover {
+                left: 0;
+                right: auto;
+            }
+
+            .table-card tbody tr {
+                display: grid;
+                grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+                grid-template-areas:
+                    "description description description amount amount"
+                    "date category tags delete edit";
+                align-items: center;
+                gap: 4px 6px;
+                margin-bottom: 8px;
+                padding: 8px 10px;
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                background: var(--surface);
+            }
+
+            .table-card tbody td {
+                padding: 0;
+                border: 0;
+            }
+
+            .table-card td.cell-description {
+                grid-area: description;
+                font-weight: bold;
+            }
+
+            .table-card td.cell-amount {
+                grid-area: amount;
+                font-weight: bold;
+                text-align: right;
+            }
+
+            .table-card td.cell-date,
+            .table-card td.cell-category,
+            .table-card td.cell-tags {
+                color: var(--text-muted);
+                font-size: 0.85rem;
+            }
+
+            .table-card td.cell-date {
+                grid-area: date;
+                white-space: nowrap;
+            }
+
+            .table-card td.cell-category {
+                grid-area: category;
+                overflow: hidden;
+                white-space: nowrap;
+                text-overflow: ellipsis;
+            }
+
+            .table-card td.cell-tags {
+                grid-area: tags;
+            }
+
+            .table-card td.cell-delete {
+                grid-area: delete;
+            }
+
+            .table-card td.cell-edit {
+                grid-area: edit;
+            }
+
+            .table-card .action-cell {
+                width: auto;
+                padding: 0;
+            }
+
+            .table-card .action-cell .button {
+                padding: 4px 10px;
+                font-size: 0.85rem;
+            }
+
+            .table-card .debt-summary {
+                font-weight: normal;
+            }
+        }
+
     </style>
 {% endblock %}
 
 {% block content %}
-    <div class="page-actions" width: 200%>
+    <div class="page-actions">
         <h1>Your {{ transaction_type_plural|lower }}</h1>
         <a href="{% url add_url_name %}" class="button">Add new {{ transaction_type_label|lower }}</a>
     </div>
@@ -88,7 +215,7 @@
         <table>
             <thead>
                 <tr>
-                    <th>Description</th>
+                    <th class="heading-description">Description</th>
                     <th>
                         <div class="column-heading">
                             <span>Date</span>
@@ -284,25 +411,25 @@
                 {% for item in transactions %}
                     <tr>
                         {% block description_cell %}
-                            <td>{{ item.description|default:transaction_type_label }}</td>
+                            <td class="cell-description">{{ item.description|default:transaction_type_label }}</td>
                         {% endblock %}
-                        <td>{{ item.date }}</td>
+                        <td class="cell-date">{{ item.date }}</td>
                         {% block amount_cell %}
-                            <td>{{ item.amount|money }}</td>
+                            <td class="cell-amount">{{ item.amount|money }}</td>
                         {% endblock %}
-                        <td>{{ item.category.name }}</td>
-                        <td class="tag-count">
+                        <td class="cell-category">{{ item.category.name }}</td>
+                        <td class="cell-tags tag-count">
                             {% with tag_total=item.tags.all|length %}
                                 {{ tag_total }} tag{{ tag_total|pluralize }}
                             {% endwith %}
                         </td>
-                        <td class="action-cell">
+                        <td class="action-cell cell-delete">
                             <form method="post" action="{% url delete_url_name item.id %}" class="delete-form">
                                 {% csrf_token %}
                                 <button type="submit" class="button delete-button">Delete</button>
                             </form>
                         </td>
-                        <td class="action-cell">
+                        <td class="action-cell cell-edit">
                             <a href="{% url edit_url_name item.id %}" class="button edit-button">Edit</a>
                         </td>
                     </tr>

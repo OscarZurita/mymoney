@@ -13,7 +13,7 @@
 {% endblock %}
 
 {% block description_cell %}
-    <td>
+    <td class="cell-description">
         {{ item.description|default:transaction_type_label }}
         {% with debts=item.debts.all %}
             {% if debts %}
@@ -28,7 +28,7 @@
 {% endblock %}
 
 {% block amount_cell %}
-    <td>
+    <td class="cell-amount">
         {{ item.amount|money }}
         {% if item.share != item.amount %}
             <div class="debt-summary">Your share {{ item.share|money }}</div>

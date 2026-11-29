@@ -934,7 +934,7 @@ class AuthenticatedExpenseViewTests(TestCase):
         self.client.login(username="alice", password="secret123")
         response = self.client.get(reverse("money_app:expenses"))
 
-        self.assertContains(response, "<td>19.50</td>", html=True)
+        self.assertContains(response, '<td class="cell-amount">19.50</td>', html=True)
 
     def test_expenses_displays_date_without_time(self):
         Expense.objects.create(
