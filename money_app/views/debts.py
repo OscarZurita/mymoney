@@ -7,9 +7,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 
 from ..forms import RepaymentForm
 from ..models import Category, Debt, Person
-from ._utils import parse_day, parse_decimal, parse_month_year, parse_year
+from ._utils import paginate, parse_day, parse_decimal, parse_month_year, parse_year
 
-RECENTLY_SETTLED_LIMIT = 20
 DIRECTION_FILTER_OPTIONS = [
     (Debt.Direction.OWED_TO_ME, "Owed to you"),
     (Debt.Direction.OWED_BY_ME, "You owe"),
@@ -58,6 +57,9 @@ def debts(request):
         transaction_date=Coalesce("expense__date", "income__date")
     )
     filters, listed_debts = filter_debts(listed_debts, request.GET, people, categories)
+    open_listed = listed_debts.filter(settled_on__isnull=True).order_by(
+        "person__name", "-transaction_date", "-id"
+    )
     settled = listed_debts.filter(settled_on__isnull=False).order_by(
         "-settled_on", "-id"
     )
@@ -71,11 +73,9 @@ def debts(request):
         "people": people,
         "categories": categories,
         "direction_options": DIRECTION_FILTER_OPTIONS,
-        "open_debts": listed_debts.filter(settled_on__isnull=True).order_by(
-            "person__name", "-transaction_date", "-id"
-        ),
-        "recently_settled": settled[:RECENTLY_SETTLED_LIMIT],
-        "settled_count": settled.count(),
+        # Each list pages on its own, so it has its own page parameter.
+        "open_debts": paginate(request, open_listed, page_param="open_page"),
+        "settled_debts": paginate(request, settled, page_param="settled_page"),
     }
     return render(request, "money_app/debts.html", context)
 
@@ -164,7 +164,11 @@ def debt_detail(request, debt_id):
     return render(
         request,
         "money_app/debt_detail.html",
-        {"debt": debt, "repayments": debt.repayments.all(), "form": form},
+        {
+            "debt": debt,
+            "repayments": paginate(request, debt.repayments.all()),
+            "form": form,
+        },
     )
 
 

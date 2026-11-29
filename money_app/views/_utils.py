@@ -2,7 +2,10 @@ import datetime
 import math
 from decimal import Decimal, InvalidOperation
 
+from django.core.paginator import Paginator
 from django.utils.dateparse import parse_date
+
+PAGE_SIZE = 25
 
 CHART_COLORS = [
     "#0b57d0",
@@ -95,7 +98,34 @@ def parse_decimal(value):
 def sort_querystring(get_params, sort_value):
     params = get_params.copy()
     params["sort"] = sort_value
+    # A new order starts again from the first page.
+    params.pop("page", None)
     return params.urlencode()
+
+
+def paginate(request, items, page_param="page", per_page=PAGE_SIZE):
+    """Return the page of items the query string asks for.
+
+    A missing, malformed or out-of-range page number falls back to the first
+    or last page rather than failing. Each page carries the query strings of
+    its neighbours, which keep the other parameters, such as the filters, so
+    the template's links stay on the same list.
+    """
+    page = Paginator(items, per_page).get_page(request.GET.get(page_param))
+    page.page_param = page_param
+
+    def querystring(number):
+        params = request.GET.copy()
+        params[page_param] = number
+        return params.urlencode()
+
+    page.first_querystring = querystring(1)
+    page.last_querystring = querystring(page.paginator.num_pages)
+    if page.has_previous():
+        page.previous_querystring = querystring(page.previous_page_number())
+    if page.has_next():
+        page.next_querystring = querystring(page.next_page_number())
+    return page
 
 
 def parse_month_year(value):

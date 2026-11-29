@@ -143,6 +143,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            {% include "money_app/pagination.html" with page=repayments %}
         {% else %}
             <div class="empty-state">
                 <p>No payments yet.</p>

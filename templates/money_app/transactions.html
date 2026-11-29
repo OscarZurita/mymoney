@@ -436,6 +436,7 @@
                 {% endfor %}
             </tbody>
         </table>
+        {% include "money_app/pagination.html" with page=transactions %}
     {% else %}
         <div class="empty-state">
             {% if has_active_filters %}

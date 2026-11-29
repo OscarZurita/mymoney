@@ -1,0 +1,13 @@
+{% if page.has_other_pages %}
+    <nav class="pagination" aria-label="Pages">
+        {% if page.has_previous %}
+            <a href="?{{ page.first_querystring }}" class="button button-ghost" title="First page">&laquo;</a>
+            <a href="?{{ page.previous_querystring }}" class="button button-ghost">Previous</a>
+        {% endif %}
+        <span class="pagination-status">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}
+            <a href="?{{ page.next_querystring }}" class="button button-ghost">Next</a>
+            <a href="?{{ page.last_querystring }}" class="button button-ghost" title="Last page">&raquo;</a>
+        {% endif %}
+    </nav>
+{% endif %}

@@ -296,6 +296,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            {% include "money_app/pagination.html" with page=open_debts %}
         {% elif has_active_filters %}
             <div class="empty-state">
                 <p>No open debts match the filters.</p>
@@ -307,15 +308,10 @@
         {% endif %}
     </section>
 
-    {% if recently_settled or has_active_filters %}
+    {% if settled_debts or has_active_filters %}
         <section class="debt-section table-card">
-            <h2>Recently settled</h2>
-            {% if settled_count > recently_settled|length %}
-                <p class="debt-detail">
-                    The {{ recently_settled|length }} most recent of {{ settled_count }}. Use the filters to find older ones.
-                </p>
-            {% endif %}
-            {% if recently_settled %}
+            <h2>Settled</h2>
+            {% if settled_debts %}
                 <table>
                     <thead>
                         <tr>
@@ -326,7 +322,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for debt in recently_settled %}
+                        {% for debt in settled_debts %}
                             <tr>
                                 <td>
                                     {% include "money_app/debt_transaction_link.html" %}
@@ -347,6 +343,7 @@
                         {% endfor %}
                     </tbody>
                 </table>
+                {% include "money_app/pagination.html" with page=settled_debts %}
             {% else %}
                 <div class="empty-state">
                     <p>No settled debts match the filters.</p>

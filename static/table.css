@@ -203,6 +203,21 @@ input, select {
     flex-wrap: wrap;
 }
 
+.pagination {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+.pagination-status {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    padding: 0 6px;
+}
+
 .empty-state {
     padding: 12px;
     border: 1px solid var(--border);

@@ -1457,6 +1457,104 @@ class AuthenticatedExpenseViewTests(TestCase):
             response.context["goal_rows"][0]["total_spent"], Decimal("100.00")
         )
 
+    def test_year_goals_are_paged(self):
+        for year in range(2000, 2027):
+            YearGoal.objects.create(user=self.user, year=year, amount=Decimal("1.00"))
+        YearGoal.objects.create(user=self.other_user, year=1999, amount=Decimal("1.00"))
+
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(reverse("money_app:year_goals"), {"page": "2"})
+
+        self.assertEqual(
+            [row["year"] for row in response.context["goal_rows"]], [2001, 2000]
+        )
+        self.assertContains(response, "Page 2 of 2")
+        self.assertNotContains(response, "1999")
+
+    def test_transaction_lists_show_25_per_page(self):
+        for model, category_type, url_name in (
+            (Expense, Category.Type.EXPENSE, "money_app:expenses"),
+            (Income, Category.Type.INCOME, "money_app:incomes"),
+            (Investment, Category.Type.INVESTMENT, "money_app:investments"),
+        ):
+            with self.subTest(url_name=url_name):
+                category = Category.objects.create(
+                    name=f"{url_name} category", type=category_type
+                )
+                for day in range(1, 27):
+                    model.objects.create(
+                        user=self.user,
+                        description=f"Item {day}",
+                        date=datetime.date(2026, 1, day),
+                        amount=Decimal("1.00"),
+                        category=category,
+                    )
+                model.objects.create(
+                    user=self.other_user,
+                    description="Private",
+                    amount=Decimal("1.00"),
+                    category=category,
+                )
+
+                self.client.login(username="alice", password="secret123")
+                first = self.client.get(reverse(url_name))
+                second = self.client.get(reverse(url_name), {"page": "2"})
+
+                self.assertEqual(len(first.context["transactions"]), 25)
+                self.assertContains(first, "Page 1 of 2")
+                self.assertContains(first, "?page=2")
+                self.assertEqual(
+                    [item.description for item in second.context["transactions"]],
+                    ["Item 1"],
+                )
+                self.assertNotContains(second, "Private")
+
+    def test_expense_page_links_keep_filters_and_sort_links_reset_the_page(self):
+        for day in range(1, 28):
+            Expense.objects.create(
+                user=self.user,
+                description=f"Food {day}",
+                date=datetime.date(2026, 1, day),
+                amount=Decimal("1.00"),
+                category=self.food,
+            )
+        Expense.objects.create(
+            user=self.user, description="Flight", amount="1.00", category=self.travel
+        )
+
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(
+            reverse("money_app:expenses"),
+            {"category": self.food.id, "sort": "date_asc", "page": "2"},
+        )
+
+        self.assertEqual(
+            [item.description for item in response.context["transactions"]],
+            ["Food 26", "Food 27"],
+        )
+        self.assertContains(
+            response, f"?category={self.food.id}&amp;sort=date_asc&amp;page=1"
+        )
+        self.assertEqual(
+            response.context["date_sort_query"],
+            f"category={self.food.id}&sort=date_desc",
+        )
+
+    def test_expense_list_falls_back_to_a_valid_page_for_a_bad_page_number(self):
+        Expense.objects.create(
+            user=self.user, description="Lunch", amount="1.00", category=self.food
+        )
+
+        self.client.login(username="alice", password="secret123")
+        for page in ("99", "abc"):
+            with self.subTest(page=page):
+                response = self.client.get(
+                    reverse("money_app:expenses"), {"page": page}
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "Lunch")
+
     def test_analysis_requires_login(self):
         response = self.client.get(reverse("money_app:analysis"))
 
@@ -2043,7 +2141,7 @@ class AuthenticatedDebtViewTests(TestCase):
             [("Carol", Decimal("20.00"), True), ("Dave", Decimal("14.50"), False)],
         )
         self.assertEqual(
-            [debt.person.name for debt in response.context["recently_settled"]],
+            [debt.person.name for debt in response.context["settled_debts"]],
             ["Erin"],
         )
         self.assertContains(response, "Carol owes you")
@@ -2363,7 +2461,7 @@ class AuthenticatedDebtViewTests(TestCase):
             ["Carol open"],
         )
         self.assertEqual(
-            [debt.expense.description for debt in response.context["recently_settled"]],
+            [debt.expense.description for debt in response.context["settled_debts"]],
             ["Carol settled"],
         )
         self.assertEqual(
@@ -2456,41 +2554,61 @@ class AuthenticatedDebtViewTests(TestCase):
         self.assertEqual(len(response.context["open_debts"]), 1)
         self.assertNotContains(response, "Mallory")
 
-    def test_recently_settled_shows_the_20_latest_matching_debts(self):
-        for day in range(1, 26):
+    def test_open_and_settled_debts_page_separately_and_keep_filters(self):
+        for day in range(1, 27):
             self.create_debt(
                 self.user,
                 "Carol",
                 "1.00",
                 settled_on=datetime.date(2026, 1, day),
-                description=f"Carol {day}",
+                description=f"Settled {day}",
             )
-        self.create_debt(
-            self.user,
-            "Dave",
-            "1.00",
-            settled_on=datetime.date(2026, 2, 1),
-            description="Dave",
-        )
+        for day in range(1, 27):
+            self.create_debt(
+                self.user,
+                "Carol",
+                "1.00",
+                date=datetime.date(2026, 1, day),
+                description=f"Open {day}",
+            )
+        self.create_debt(self.user, "Dave", "1.00", description="Dave's")
         carol = Person.objects.get(user=self.user, name="Carol")
 
         self.client.login(username="alice", password="secret123")
-        response = self.client.get(reverse("money_app:debts"))
-
-        settled = [
-            debt.expense.description for debt in response.context["recently_settled"]
-        ]
-        self.assertEqual(settled[:2], ["Dave", "Carol 25"])
-        self.assertEqual(len(settled), 20)
-        self.assertContains(response, "The 20 most recent of 26.")
-
-        response = self.client.get(reverse("money_app:debts"), {"person": [carol.id]})
-
-        self.assertEqual(
-            [debt.expense.description for debt in response.context["recently_settled"]],
-            [f"Carol {day}" for day in range(25, 5, -1)],
+        response = self.client.get(
+            reverse("money_app:debts"),
+            {"person": [carol.id], "settled_page": "2"},
         )
-        self.assertContains(response, "The 20 most recent of 25.")
+
+        open_debts = response.context["open_debts"]
+        settled_debts = response.context["settled_debts"]
+        self.assertEqual(open_debts.number, 1)
+        self.assertEqual(len(open_debts), 25)
+        self.assertEqual(open_debts[0].expense.description, "Open 26")
+        self.assertEqual(settled_debts.number, 2)
+        self.assertEqual(
+            [debt.expense.description for debt in settled_debts], ["Settled 1"]
+        )
+        self.assertNotContains(response, "Dave&#x27;s")
+        # The open list's next page keeps the filter and the settled page.
+        self.assertContains(
+            response, f"?person={carol.id}&amp;settled_page=2&amp;open_page=2"
+        )
+
+    def test_debt_payments_are_paged(self):
+        debt = self.create_debt(self.user, "Carol", "100.00")
+        for day in range(1, 27):
+            debt.repayments.create(
+                date=datetime.date(2026, 1, day), amount=Decimal("1.00")
+            )
+
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(
+            reverse("money_app:debt_detail", args=[debt.id]), {"page": "2"}
+        )
+
+        self.assertEqual(len(response.context["repayments"]), 1)
+        self.assertContains(response, "Page 2 of 2")
 
     def test_debts_include_the_users_income_debts(self):
         self.create_debt(self.user, "Carol", "30.00")

@@ -22,6 +22,7 @@ from ..models import (
     InvestmentTag,
 )
 from ._utils import (
+    paginate,
     parse_day,
     parse_decimal,
     parse_month_year,
@@ -133,7 +134,7 @@ class TransactionListView(LoginRequiredMixin, View):
         queryset = queryset.order_by(*SORT_OPTIONS.get(sort, SORT_OPTIONS["date_desc"]))
 
         context = {
-            self.context_object_name: queryset,
+            self.context_object_name: paginate(request, queryset),
             "categories": categories,
             "tags": tags,
             "filters": {

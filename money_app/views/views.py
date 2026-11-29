@@ -13,6 +13,7 @@ from ._utils import (
     build_category_chart,
     build_monthly_chart,
     format_percent,
+    paginate,
 )
 from .transactions import (
     ExpenseCreateView,
@@ -123,7 +124,10 @@ def add_year_goal(request):
 
 @login_required
 def year_goals(request):
-    goals = list(YearGoal.objects.filter(user=request.user).order_by("-year"))
+    page = paginate(
+        request, YearGoal.objects.filter(user=request.user).order_by("-year")
+    )
+    goals = list(page)
     goal_years = [goal.year for goal in goals]
 
     expense_totals = {
@@ -166,7 +170,7 @@ def year_goals(request):
     return render(
         request,
         "money_app/year_goals.html",
-        {"goal_rows": goal_rows},
+        {"goal_rows": goal_rows, "page": page},
     )
 
 
