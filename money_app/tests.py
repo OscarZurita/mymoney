@@ -1256,6 +1256,29 @@ class AuthenticatedExpenseViewTests(TestCase):
             ],
         )
 
+    def test_dashboard_shows_a_tile_per_category_with_its_month_total(self):
+        Expense.objects.create(
+            user=self.user,
+            description="Groceries",
+            date=timezone.localdate(),
+            amount=Decimal("12.50"),
+            category=self.food,
+        )
+
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(reverse("money_app:dashboard"))
+
+        self.assertContains(
+            response,
+            '<div class="category-total"><dt>Food</dt><dd>12.50</dd></div>',
+            html=True,
+        )
+        self.assertContains(
+            response,
+            '<div class="category-total"><dt>Travel</dt><dd>0.00</dd></div>',
+            html=True,
+        )
+
     def test_dashboard_counts_only_users_share_of_shared_expenses(self):
         today = timezone.localdate()
         dinner = Expense.objects.create(

@@ -12,12 +12,6 @@
     margin-bottom: 20px;
 }
 
-td, th{
-    text-align: center;
-    padding: 1.5vh;
-    font-size: larger;
-}
-
 .metric-card {
     position: relative;
     overflow: hidden;
@@ -101,9 +95,44 @@ html[data-theme="dark"] .goal-progress-card.goal-progress-card-over::before {
     font-weight: bold;
 }
 
-table {
-    table-layout: fixed;
-    width: 100%;   
+/* Tiles wrap onto more rows as the screen narrows, so long category
+   names never squeeze into one fixed-width row. */
+.category-totals {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 8px;
+    margin: 0;
+}
+
+.category-total {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-muted);
+    text-align: center;
+}
+
+.category-total dt {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.category-total dd {
+    margin: 4px 0 0;
+    font-size: 1.15rem;
+    font-weight: bold;
+}
+
+@media (max-width: 640px) {
+    .dashboard-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 8px;
+    }
+
+    .metric-card {
+        padding: 10px;
+    }
 }
 
 </style>
@@ -147,25 +176,19 @@ table {
     </div>
 </div>
 
-<!-- Recent expenses -->
+<!-- Monthly expenses by category -->
 <div class="panel">
     <h2>Monthly expenses by category</h2>
 
     {% if cat_day_rows %}
-        <table>
-            <thead>
-                {% for row in cat_day_rows %}
-                    <th>{{ row.category }}</th>
-                {% endfor %}
-            </thead>
-            <tbody>
-                <tr>
-                    {% for row in cat_day_rows %}
-                        <td>{{ row.total|money }}</td>
-                    {% endfor %}
-                </tr>
-            </tbody>
-        </table>
+        <dl class="category-totals">
+            {% for row in cat_day_rows %}
+                <div class="category-total">
+                    <dt>{{ row.category }}</dt>
+                    <dd>{{ row.total|money }}</dd>
+                </div>
+            {% endfor %}
+        </dl>
     {% else %}
         <p>No expenses yet.</p>
     {% endif %}
