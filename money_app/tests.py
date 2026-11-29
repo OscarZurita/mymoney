@@ -1,6 +1,7 @@
 import datetime
 import json
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -276,6 +277,32 @@ class DebtModelTests(TestCase):
         self.assertFalse(Person.objects.exists())
         self.assertFalse(Debt.objects.exists())
         self.assertFalse(Repayment.objects.exists())
+
+
+class YearGoalModelTests(TestCase):
+    def setUp(self):
+        user = User.objects.create_user(username="alice", password="secret123")
+        self.goal = YearGoal(user=user, year=2025, amount=Decimal("3650.00"))
+
+    def test_planned_spending_counts_the_given_day_as_gone_through(self):
+        self.assertEqual(
+            self.goal.planned_spending(datetime.date(2025, 1, 1)), Decimal("10.00")
+        )
+        self.assertEqual(
+            self.goal.planned_spending(datetime.date(2025, 2, 10)), Decimal("410.00")
+        )
+
+    def test_planned_spending_is_the_whole_goal_on_the_last_day(self):
+        for day in (datetime.date(2025, 12, 31), datetime.date(2024, 12, 31)):
+            with self.subTest(day=day):
+                self.assertEqual(self.goal.planned_spending(day), Decimal("3650.00"))
+
+    def test_planned_spending_spreads_the_goal_over_366_days_in_a_leap_year(self):
+        self.goal.amount = Decimal("3660.00")
+
+        self.assertEqual(
+            self.goal.planned_spending(datetime.date(2024, 3, 1)), Decimal("610.00")
+        )
 
 
 class RepaySettledDebtsMigrationTests(TransactionTestCase):
@@ -1226,6 +1253,75 @@ class AuthenticatedExpenseViewTests(TestCase):
         self.assertContains(response, "2.08% used")
         self.assertContains(response, reverse("money_app:add_expense"))
         self.assertContains(response, reverse("money_app:add_year_goal"))
+
+    def test_dashboard_shows_money_ahead_of_plan(self):
+        YearGoal.objects.create(user=self.user, year=2025, amount=Decimal("3650.00"))
+        YearGoal.objects.create(
+            user=self.other_user, year=2025, amount=Decimal("9999.00")
+        )
+        for user, day, amount in (
+            (self.user, datetime.date(2025, 1, 5), "100.00"),
+            # Later this year, but it still counts towards the year to date.
+            (self.user, datetime.date(2025, 6, 1), "50.00"),
+            (self.user, datetime.date(2024, 12, 31), "1000.00"),
+            (self.other_user, datetime.date(2025, 1, 5), "1000.00"),
+        ):
+            Expense.objects.create(
+                user=user,
+                description="Groceries",
+                date=day,
+                amount=Decimal(amount),
+                category=self.food,
+            )
+
+        self.client.login(username="alice", password="secret123")
+        with mock.patch(
+            "money_app.views.views.timezone.localdate",
+            return_value=datetime.date(2025, 1, 31),
+        ):
+            response = self.client.get(reverse("money_app:dashboard"))
+
+        self.assertEqual(response.context["plan_to_date"], Decimal("310.00"))
+        self.assertEqual(response.context["plan_difference"], Decimal("160.00"))
+        self.assertFalse(response.context["plan_is_behind"])
+        self.assertContains(response, "Ahead of plan")
+        self.assertContains(response, "Plan to date: 310.00")
+
+    def test_dashboard_shows_money_behind_plan_from_users_share(self):
+        YearGoal.objects.create(user=self.user, year=2025, amount=Decimal("3650.00"))
+        trip = Expense.objects.create(
+            user=self.user,
+            description="Trip",
+            date=datetime.date(2025, 1, 2),
+            amount=Decimal("100.00"),
+            category=self.food,
+        )
+        Debt.objects.create(
+            expense=trip,
+            person=Person.objects.create(user=self.user, name="Carol"),
+            amount=Decimal("40.00"),
+        )
+
+        self.client.login(username="alice", password="secret123")
+        with mock.patch(
+            "money_app.views.views.timezone.localdate",
+            return_value=datetime.date(2025, 1, 2),
+        ):
+            response = self.client.get(reverse("money_app:dashboard"))
+
+        # The plan is 20.00 by Jan 2; the user's share of the trip is 60.00.
+        self.assertEqual(response.context["plan_difference"], Decimal("40.00"))
+        self.assertTrue(response.context["plan_is_behind"])
+        self.assertContains(response, "Behind plan")
+
+    def test_dashboard_plan_card_says_when_no_year_goal_is_set(self):
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(reverse("money_app:dashboard"))
+
+        self.assertIsNone(response.context["plan_difference"])
+        self.assertFalse(response.context["plan_is_behind"])
+        self.assertContains(response, "Ahead of plan")
+        self.assertContains(response, "No year goal set")
 
     def test_dashboard_category_table_sums_whole_month_for_current_user(self):
         start_of_month = timezone.localdate().replace(day=1)

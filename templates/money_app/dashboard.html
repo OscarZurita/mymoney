@@ -63,6 +63,10 @@ html[data-theme="dark"] .goal-progress-card.goal-progress-card-over::before {
     background: rgba(218, 54, 51, 0.22);
 }
 
+.metric-value-behind {
+    color: var(--danger);
+}
+
 .panel {
     padding: 12px;
     border: 1px solid var(--border);
@@ -161,6 +165,23 @@ html[data-theme="dark"] .goal-progress-card.goal-progress-card-over::before {
         {% if year_goal %}
             <div class="metric-detail">Year goal: {{ year_goal.amount|money }} / {{ ytd_goal_percent }}% used</div>
         {% else %}
+            <div class="metric-detail">No year goal set</div>
+        {% endif %}
+    </div>
+
+    <div class="metric-card">
+        {% if year_goal %}
+            {% if plan_is_behind %}
+                <div class="metric-label">Behind plan</div>
+                <div class="metric-value metric-value-behind">{{ plan_difference|money }}</div>
+            {% else %}
+                <div class="metric-label">Ahead of plan</div>
+                <div class="metric-value">{{ plan_difference|money }}</div>
+            {% endif %}
+            <div class="metric-detail">Plan to date: {{ plan_to_date|money }}</div>
+        {% else %}
+            <div class="metric-label">Ahead of plan</div>
+            <div class="metric-value">-</div>
             <div class="metric-detail">No year goal set</div>
         {% endif %}
     </div>

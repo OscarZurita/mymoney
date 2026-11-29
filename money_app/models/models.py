@@ -1,3 +1,5 @@
+import calendar
+
 from django.conf import settings
 from django.db import models
 
@@ -40,3 +42,12 @@ class YearGoal(models.Model):
 
     def __str__(self):
         return format_money(self.amount)
+
+    def planned_spending(self, day):
+        """The part of the goal planned to be spent by the end of `day`.
+
+        The goal is spread evenly over the days of the year, and `day` itself
+        counts as gone through, so the last day of the year plans the whole goal.
+        """
+        days_in_year = 366 if calendar.isleap(day.year) else 365
+        return self.amount * day.timetuple().tm_yday / days_in_year

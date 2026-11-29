@@ -51,8 +51,13 @@ def dashboard(request):
     monthly_goal_progress_width = "0"
     ytd_goal_percent = Decimal("0")
     ytd_goal_progress_width = "0"
+    plan_to_date = None
+    plan_difference = None
 
     if year_goal is not None:
+        plan_to_date = year_goal.planned_spending(today)
+        # Positive when less was spent than planned so far.
+        plan_difference = plan_to_date - ytd_total
         monthly_goal = year_goal.amount / Decimal("12")
         if monthly_goal > 0:
             monthly_goal_percent = (month_total / monthly_goal) * Decimal("100")
@@ -102,6 +107,9 @@ def dashboard(request):
         "ytd_goal_percent": format_percent(ytd_goal_percent),
         "ytd_goal_progress_width": ytd_goal_progress_width,
         "ytd_goal_is_over": ytd_goal_percent > Decimal("100"),
+        "plan_to_date": plan_to_date,
+        "plan_difference": abs(plan_difference) if year_goal else None,
+        "plan_is_behind": year_goal is not None and plan_difference < 0,
         "ytd_income": ytd_income,
         "ytd_invested": ytd_invested,
         "cat_day_rows": table_data,
