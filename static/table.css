@@ -343,3 +343,59 @@ details.filter-menu summary::-webkit-details-marker {
     padding: 3px 5px;
     font-size: 0.7rem;
 }
+
+/* Phones. Inputs get 16px text because iOS zooms the page into any
+   field with smaller text when it gets focus. */
+@media (max-width: 640px) {
+    .page-shell {
+        max-width: none;
+        margin: 12px auto;
+        padding: 0 10px;
+    }
+
+    .nav-shell {
+        flex-wrap: wrap;
+        padding: 6px 10px;
+        gap: 4px;
+    }
+
+    /* The links scroll sideways in one row instead of wrapping onto three. */
+    .nav-shell > .nav-group:first-child {
+        flex: 1 1 100%;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        white-space: nowrap;
+    }
+
+    .nav-shell > .nav-group:last-child {
+        margin-left: auto;
+    }
+
+    h1 {
+        font-size: 1.4rem;
+    }
+
+    input, select, textarea {
+        font-size: 16px;
+    }
+
+    .table-card th, .table-card td {
+        padding: 0.4rem 0.5rem;
+    }
+
+    .filter-popover {
+        max-width: calc(100vw - 32px);
+        box-sizing: border-box;
+    }
+
+    .filter-popover input,
+    .filter-popover select {
+        font-size: 16px;
+    }
+
+    .filter-popover select {
+        width: auto;
+        min-width: 140px;
+        max-width: 100%;
+    }
+}
