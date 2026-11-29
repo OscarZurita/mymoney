@@ -133,12 +133,16 @@ def parse_month_year(value):
         return None, None
     year_part, month_part = value.split("-", 1)
     year_int = parse_year(year_part)
-    if year_int is None or not month_part.isdigit():
-        return None, None
-    month_int = int(month_part)
-    if month_int < 1 or month_int > 12:
+    month_int = parse_month(month_part)
+    if year_int is None or month_int is None:
         return None, None
     return year_int, month_int
+
+
+def parse_month(value):
+    if value.isdigit() and 1 <= int(value) <= 12:
+        return int(value)
+    return None
 
 
 def parse_day(value):

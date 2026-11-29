@@ -6,6 +6,7 @@ from django.db.models import Avg, Count, Max, Sum
 from django.db.models.functions import TruncMonth
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from django.utils.dates import MONTHS
 
 from ..forms import SignUpForm, YearGoalForm
 from ..models import Category, Expense, Income, Investment, YearGoal
@@ -14,6 +15,8 @@ from ._utils import (
     build_monthly_chart,
     format_percent,
     paginate,
+    parse_month,
+    parse_year,
 )
 from .transactions import (
     ExpenseCreateView,
@@ -184,23 +187,46 @@ def year_goals(request):
 
 @login_required
 def analysis(request):
+    today = timezone.localdate()
+    categories = list(
+        Category.objects.filter(type=Category.Type.EXPENSE).order_by("name")
+    )
+
+    # Without a year in the query string the page opens on the current year;
+    # an empty one means every year.
+    raw_year = request.GET.get("year")
+    year = parse_year(str(today.year) if raw_year is None else raw_year.strip())
+    month = parse_month(request.GET.get("month", "").strip())
+    category_ids = {str(category.id) for category in categories}
+    excluded_categories = [
+        category_id
+        for category_id in dict.fromkeys(request.GET.getlist("exclude"))
+        if category_id in category_ids
+    ]
+
     expenses = (
         Expense.objects.filter(user=request.user)
+        .exclude(category_id__in=excluded_categories)
         .with_share()
         .select_related("category")
     )
+    if year is not None:
+        expenses = expenses.filter(date__year=year)
+    # The line chart keeps every month of the selection, so the chosen month
+    # can be compared with the others; the rest of the page narrows to it.
+    chart_expenses = expenses
+    if month is not None:
+        expenses = expenses.filter(date__month=month)
 
-    today = timezone.localdate()
-    current_year = today.year
-    raw_selected_year = request.GET.get("year")
-    selected_year = (
-        str(current_year) if raw_selected_year is None else raw_selected_year.strip()
-    )
-    if selected_year.isdigit():
-        expenses = expenses.filter(date__year=int(selected_year))
-
-    goal_year = int(selected_year) if selected_year.isdigit() else current_year
-    year_goal = YearGoal.objects.filter(user=request.user, year=goal_year).first()
+    # A goal belongs to one year, so there is none to compare with when every
+    # year is selected.
+    goal_amount = None
+    if year is not None:
+        year_goal = YearGoal.objects.filter(user=request.user, year=year).first()
+        if year_goal is not None:
+            goal_amount = year_goal.amount
+            if month is not None:
+                goal_amount /= Decimal("12")
 
     summary = expenses.aggregate(
         total_spent=Sum("share"),
@@ -210,7 +236,7 @@ def analysis(request):
     )
 
     monthly_totals = list(
-        expenses.annotate(month=TruncMonth("date"))
+        chart_expenses.annotate(month=TruncMonth("date"))
         .values("month")
         .annotate(total=Sum("share"), count=Count("id"))
         .order_by("month")
@@ -232,7 +258,8 @@ def analysis(request):
         available_years.sort(reverse=True)
 
     context = {
-        "goal": year_goal,
+        "goal_amount": goal_amount,
+        "goal_is_monthly": month is not None,
         "summary": summary,
         "monthly_totals": monthly_totals,
         "monthly_chart": build_monthly_chart(monthly_totals),
@@ -240,7 +267,17 @@ def analysis(request):
         "category_chart": build_category_chart(category_breakdown),
         "largest_expenses": largest_expenses,
         "available_years": available_years,
-        "selected_year": selected_year,
+        "selected_year": "" if year is None else str(year),
+        "selected_month": "" if month is None else str(month),
+        "selected_month_name": MONTHS.get(month, ""),
+        "month_options": list(MONTHS.items()),
+        "categories": categories,
+        "excluded_categories": excluded_categories,
+        "excluded_category_names": [
+            category.name
+            for category in categories
+            if str(category.id) in excluded_categories
+        ],
     }
     return render(request, "money_app/analysis.html", context)
 

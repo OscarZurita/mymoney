@@ -1824,6 +1824,175 @@ class AuthenticatedExpenseViewTests(TestCase):
         self.assertContains(response, "Current year expense")
         self.assertContains(response, "Previous year expense")
 
+    def create_analysis_expenses(self):
+        for user, description, day, amount, category in (
+            (self.user, "March food", datetime.date(2026, 3, 5), "10.00", self.food),
+            (self.user, "March trip", datetime.date(2026, 3, 9), "30.00", self.travel),
+            (self.user, "April food", datetime.date(2026, 4, 2), "20.00", self.food),
+            (self.user, "Old March", datetime.date(2025, 3, 7), "40.00", self.food),
+            (self.other_user, "Private", datetime.date(2026, 3, 6), "99.00", self.food),
+        ):
+            Expense.objects.create(
+                user=user,
+                description=description,
+                date=day,
+                amount=Decimal(amount),
+                category=category,
+            )
+
+    def test_analysis_can_be_filtered_by_month_of_a_year(self):
+        self.create_analysis_expenses()
+
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(
+            reverse("money_app:analysis"), {"year": "2026", "month": "3"}
+        )
+
+        self.assertEqual(response.context["summary"]["total_spent"], Decimal("40.00"))
+        self.assertEqual(
+            [
+                (row["category__name"], row["total"])
+                for row in response.context["category_breakdown"]
+            ],
+            [("Travel", Decimal("30.00")), ("Food", Decimal("10.00"))],
+        )
+        self.assertEqual(
+            [expense.description for expense in response.context["largest_expenses"]],
+            ["March trip", "March food"],
+        )
+        # The line chart still shows every month of the year.
+        self.assertEqual(
+            [
+                (row["month"], row["total"])
+                for row in response.context["monthly_totals"]
+            ],
+            [
+                (datetime.date(2026, 3, 1), Decimal("40.00")),
+                (datetime.date(2026, 4, 1), Decimal("20.00")),
+            ],
+        )
+        self.assertEqual(response.context["selected_month"], "3")
+        self.assertContains(response, '<option value="3" selected>March</option>')
+        self.assertNotContains(response, "Private")
+
+    def test_analysis_month_with_all_years_shows_that_month_of_every_year(self):
+        self.create_analysis_expenses()
+
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(
+            reverse("money_app:analysis"), {"year": "", "month": "3"}
+        )
+
+        self.assertEqual(response.context["summary"]["total_spent"], Decimal("80.00"))
+        self.assertEqual(response.context["summary"]["total_expenses"], 3)
+        self.assertEqual(
+            [expense.description for expense in response.context["largest_expenses"]],
+            ["Old March", "March trip", "March food"],
+        )
+
+    def test_analysis_compares_a_month_with_the_monthly_goal(self):
+        self.create_analysis_expenses()
+        YearGoal.objects.create(user=self.user, year=2026, amount=Decimal("1200.00"))
+        YearGoal.objects.create(
+            user=self.other_user, year=2026, amount=Decimal("9999.00")
+        )
+
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(
+            reverse("money_app:analysis"), {"year": "2026", "month": "3"}
+        )
+
+        self.assertEqual(response.context["goal_amount"], Decimal("100.00"))
+        self.assertContains(response, "Total spent/monthly goal")
+        self.assertContains(response, "40.00/100.00")
+
+        response = self.client.get(reverse("money_app:analysis"), {"year": "2026"})
+
+        self.assertEqual(response.context["goal_amount"], Decimal("1200.00"))
+        self.assertContains(response, "Total spent/yearly goal")
+        self.assertContains(response, "60.00/1200.00")
+
+    def test_analysis_shows_no_goal_when_all_years_are_selected(self):
+        self.create_analysis_expenses()
+        YearGoal.objects.create(
+            user=self.user,
+            year=timezone.localdate().year,
+            amount=Decimal("1200.00"),
+        )
+
+        self.client.login(username="alice", password="secret123")
+        for params in ({"year": ""}, {"year": "", "month": "3"}):
+            with self.subTest(params=params):
+                response = self.client.get(reverse("money_app:analysis"), params)
+
+                self.assertIsNone(response.context["goal_amount"])
+                self.assertNotContains(response, "Total spent/")
+                self.assertNotContains(response, "/1200.00")
+                self.assertNotContains(response, "/100.00")
+
+    def test_analysis_excluded_categories_are_left_out_of_every_figure(self):
+        self.create_analysis_expenses()
+        education = Category.objects.create(name="Education")
+        Expense.objects.create(
+            user=self.user,
+            description="Course",
+            date=datetime.date(2026, 4, 20),
+            amount=Decimal("500.00"),
+            category=education,
+        )
+
+        self.client.login(username="alice", password="secret123")
+        response = self.client.get(
+            reverse("money_app:analysis"),
+            {"year": "2026", "exclude": [education.id, self.travel.id]},
+        )
+
+        summary = response.context["summary"]
+        self.assertEqual(summary["total_spent"], Decimal("30.00"))
+        self.assertEqual(summary["highest_expense"], Decimal("20.00"))
+        self.assertEqual(summary["total_expenses"], 2)
+        self.assertEqual(
+            [row["total"] for row in response.context["monthly_totals"]],
+            [Decimal("10.00"), Decimal("20.00")],
+        )
+        self.assertEqual(
+            [row["category__name"] for row in response.context["category_breakdown"]],
+            ["Food"],
+        )
+        self.assertEqual(
+            [expense.description for expense in response.context["largest_expenses"]],
+            ["April food", "March food"],
+        )
+        self.assertEqual(
+            response.context["excluded_categories"],
+            [str(education.id), str(self.travel.id)],
+        )
+        self.assertContains(response, "Exclude (2)")
+        self.assertContains(response, "Leaving out Education, Travel.")
+
+    def test_analysis_ignores_invalid_month_and_excluded_categories(self):
+        self.create_analysis_expenses()
+        salary = Category.objects.create(name="Salary", type=Category.Type.INCOME)
+
+        self.client.login(username="alice", password="secret123")
+        for month in ("13", "0", "abc"):
+            with self.subTest(month=month):
+                response = self.client.get(
+                    reverse("money_app:analysis"),
+                    {
+                        "year": "2026",
+                        "month": month,
+                        "exclude": ["999999", "abc", str(salary.id)],
+                    },
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.context["selected_month"], "")
+                self.assertEqual(response.context["excluded_categories"], [])
+                self.assertEqual(
+                    response.context["summary"]["total_spent"], Decimal("60.00")
+                )
+
     def test_logged_in_user_creates_expense_for_themself(self):
         self.client.login(username="alice", password="secret123")
 

@@ -56,11 +56,39 @@
             margin-bottom: 8px;
         }
 
+        /* The popover hangs from the form's right edge, not from its
+           button, so it stays on screen when the form wraps on a phone. */
         .year-filter {
+            position: relative;
             display: flex;
             align-items: center;
+            justify-content: flex-end;
             gap: 6px;
             flex-wrap: wrap;
+        }
+
+        .year-filter details.filter-menu {
+            position: static;
+        }
+
+        .filter-field {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .exclude-menu summary {
+            cursor: pointer;
+        }
+
+        .exclude-menu-active summary {
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .filter-note {
+            margin: 0 0 8px;
+            font-size: 0.8rem;
         }
 
         .year-filter select {
@@ -240,6 +268,17 @@
                 grid-template-columns: 1fr;
             }
         }
+
+        @media (max-width: 640px) {
+            .panel-header {
+                flex-wrap: wrap;
+            }
+
+            .year-filter {
+                justify-content: flex-start;
+                width: 100%;
+            }
+        }
     </style>
 {% endblock %}
 
@@ -253,29 +292,66 @@
         <div class="panel-header">
             <h2>Overview</h2>
             <form method="get" class="year-filter">
-                <label for="analysis-year">Year</label>
-                <select id="analysis-year" name="year">
-                    <option value="">All years</option>
-                    {% for year in available_years %}
-                        <option value="{{ year|date:'Y' }}"{% if selected_year == year|date:'Y' %} selected{% endif %}>
-                            {{ year|date:"Y" }}
-                        </option>
-                    {% endfor %}
-                </select>
+                <span class="filter-field">
+                    <label for="analysis-year">Year</label>
+                    <select id="analysis-year" name="year">
+                        <option value="">All years</option>
+                        {% for year in available_years %}
+                            <option value="{{ year|date:'Y' }}"{% if selected_year == year|date:'Y' %} selected{% endif %}>
+                                {{ year|date:"Y" }}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </span>
+                <span class="filter-field">
+                    <label for="analysis-month">Month</label>
+                    <select id="analysis-month" name="month">
+                        <option value="">All months</option>
+                        {% for number, name in month_options %}
+                            <option value="{{ number }}"{% if selected_month == number|stringformat:"s" %} selected{% endif %}>{{ name }}</option>
+                        {% endfor %}
+                    </select>
+                </span>
+                <details class="filter-menu exclude-menu{% if excluded_categories %} exclude-menu-active{% endif %}">
+                    <summary class="button button-ghost">Exclude{% if excluded_categories %} ({{ excluded_categories|length }}){% endif %} &#x25BE;</summary>
+                    <div class="filter-popover">
+                        <label>Leave out categories</label>
+                        {% if categories %}
+                            <div class="filter-check-list">
+                                {% for category in categories %}
+                                    <label class="filter-check-option" for="analysis-exclude-{{ category.id }}">
+                                        <input
+                                            id="analysis-exclude-{{ category.id }}"
+                                            type="checkbox"
+                                            name="exclude"
+                                            value="{{ category.id }}"
+                                            {% if category.id|stringformat:"s" in excluded_categories %}checked{% endif %}
+                                        >
+                                        <span>{{ category.name }}</span>
+                                    </label>
+                                {% endfor %}
+                            </div>
+                        {% else %}
+                            <p class="filter-empty">No categories yet.</p>
+                        {% endif %}
+                    </div>
+                </details>
                 <button type="submit" class="button">Apply</button>
             </form>
         </div>
 
+        {% if excluded_category_names %}
+            <p class="filter-note muted">Leaving out {{ excluded_category_names|join:", " }}.</p>
+        {% endif %}
+
         <div class="analysis-grid">
             <div class="metric-card">
                 <div class="metric-label">
-                    {% if goal %} Total spent/yearly goal
-                    {% else %} Total spent {% endif %}
+                    {% if goal_amount is not None %}Total spent/{% if goal_is_monthly %}monthly{% else %}yearly{% endif %} goal
+                    {% else %}Total spent{% endif %}
                 </div>
                 <div class="metric-value">
-                    {% if summary.total_spent and goal %}{{ summary.total_spent|money }}/{{ goal.amount|money }}
-                    {% elif summary.total_spent %}{{ summary.total_spent|money }}
-                    {% else %}0.00{% endif %}
+                    {{ summary.total_spent|money }}{% if goal_amount is not None %}/{{ goal_amount|money }}{% endif %}
                 </div>
             </div>
 
@@ -304,6 +380,9 @@
         <div class="stack">
             <div class="panel">
                 <h2>Monthly totals</h2>
+                {% if selected_month_name %}
+                    <p class="filter-note muted">Every month is shown, not only {{ selected_month_name }}, to compare it with the others.</p>
+                {% endif %}
                 {% if monthly_chart %}
                     <div class="chart-card">
                         <svg class="line-chart" viewBox="0 0 640 260" role="img" aria-labelledby="monthly-chart-title">
